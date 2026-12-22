@@ -3040,6 +3040,8 @@ That cost is decided before the query runs, so a captured query pays it even whe
 
 It also causes step descriptions produced by plan optimizations (for example merged expressions) to be retained rather than discarded, which makes them visible in `system.processors_profile_log.plan_step_description` as well.
 
+The plan carries a `ShapeHash`: a hash of its steps and expressions that is equal for plans that differ only in their constants, so it groups the executions of one query with different parameters. Distributed plans are not supported yet: for remote reads and parallel replicas, the hash depends on the constants the source sends to the other servers. It also depends on the searched string of a direct read from a text index.
+
 See also:
 
 - [`system.query_log`](/reference/system-tables/query_log)
@@ -8540,6 +8542,8 @@ Possible values:
 - `7` — Also carries the UUID of the parent table, which a `Replicated` database uses to execute the query only if the table exists.
 - `8` — Also carries the user and the roles of the initiator, which the hosts use with the server setting `distributed_ddl_use_initial_user_and_roles`.
 
+Since version 27.1, with that server setting an entry has at least version `8`, whatever the value of this setting.
+
 Cloud default value: `6`.
 )", 0) \
     \
@@ -10035,6 +10039,14 @@ Only has an effect in ClickHouse Cloud. Wait time in milliseconds to receive any
 Cloud default value: `20000`.
 )", 0, \
         {"24.10", 10000, 10000, "A setting for ClickHouse Cloud"}) \
+    DECLARE(NonZeroUInt64, distributed_cache_clear_cache_timeout_sec, 600, R"(
+Only has an effect in ClickHouse Cloud. Maximum time in seconds which `SYSTEM CLEAR DISTRIBUTED CACHE` waits for a distributed cache server to drop its cache. The drop takes time proportional to the size of the cache, so this wait is not limited by `distributed_cache_receive_timeout_milliseconds`. A server which stops reporting the progress of the drop ends the wait earlier, see `distributed_cache_clear_cache_progress_interval_ms`. Minimum: 1.
+)", 0, \
+        {"27.1", 600, 600, "New setting"}) \
+    DECLARE(NonZeroUInt64, distributed_cache_clear_cache_progress_interval_ms, 1000, R"(
+Only has an effect in ClickHouse Cloud. Interval in milliseconds at which a distributed cache server reports the progress of the drop to `SYSTEM CLEAR DISTRIBUTED CACHE`. The statement fails when a server reports nothing for this interval plus `distributed_cache_receive_timeout_milliseconds`, which is the time allowed for the network. A server stops the drop when it cannot report the progress, which is how a cancelled or timed out statement stops the drop. Minimum: 1.
+)", 0, \
+        {"27.1", 1000, 1000, "New setting"}) \
     DECLARE(UInt64, distributed_cache_wait_connection_from_pool_milliseconds, 100, R"(
 Only has an effect in ClickHouse Cloud. Wait time in milliseconds to receive connection from connection pool if distributed_cache_pool_behaviour_on_limit is wait
 )", 0, \
@@ -11407,7 +11419,7 @@ Populate constant comparison in AND chains to enhance filtering ability. Support
 )", 0, \
         {"25.2", false, true, "A new setting"}) \
     DECLARE(Bool, optimize_redundant_comparisons, true, R"(
-Detect conflicting and redundant comparison conditions on the same expression within AND chains. For example, `a < 1 AND a > 5` would be rewritten to `false`. A contradiction between two `equals` on the same expression (for example, `a = 1 AND a = 2`) is detected independently of this setting.
+Detect conflicting and redundant comparison conditions on the same expression within AND chains. For example, `a < 1 AND a > 5` would be rewritten to `false`, and so would `a > 1 AND a < 2` for an expression whose values are integers (a number, a date, a time in seconds, an enum). A contradiction between two `equals` on the same expression (for example, `a = 1 AND a = 2`) is detected independently of this setting.
 )", 0, \
         {"26.7", false, true, "New setting to detect conflicting and redundant comparison conditions on the same expression within AND chains."}) \
     DECLARE(UInt64, optimize_and_compare_chain_max_hash_work, 5'000'000, R"(
